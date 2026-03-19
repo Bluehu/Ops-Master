@@ -1,0 +1,5 @@
+{
+  "name": "OpsMaster - Linux SOP & 资产管理系统",
+  "description": "用于管理 Linux 标准作业程序 (SOP) 和服务器资产的高可靠性运维工具。",
+  "requestFramePermissions": []
+}

@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpsMaster - Linux SOP & 资产管理系统</title>
+    <!-- Tailwind CSS (Play CDN) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 (Global Build) -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js" crossorigin="anonymous"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest" crossorigin="anonymous"></script>
+    <!-- SortableJS -->
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js" crossorigin="anonymous"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #e2e8f0;
+        }
+
+        .font-mono {
+            font-family: 'JetBrains Mono', 'Monaco', monospace;
+        }
+
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* 动画 */
+        .fade-enter-active, .fade-leave-active {
+            transition: opacity 0.2s ease;
+        }
+        .fade-enter-from, .fade-leave-to {
+            opacity: 0;
+        }
+
+        .drag-handle {
+            cursor: grab;
+        }
+        .drag-handle:active {
+            cursor: grabbing;
+        }
+        .sortable-ghost {
+            opacity: 0.4;
+            background: #4f46e5 !important;
+        }
+    </style>
+</head>
+<body class="h-screen overflow-hidden">
+    <div id="app" class="flex h-full flex-col">
+        <!-- 顶部导航栏 -->
+        <header class="flex h-16 items-center justify-between border-b border-slate-800 bg-slate-900 px-6 shadow-lg">
+            <div class="flex items-center space-x-3">
+                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-600 text-white">
+                    <i data-lucide="terminal" class="h-6 w-6"></i>
+                </div>
+                <h1 class="text-xl font-bold tracking-tight text-white">OpsMaster <span class="text-slate-500 font-normal text-sm ml-2">v1.0</span></h1>
+            </div>
+            
+            <div class="flex items-center space-x-4">
+                <button @click="exportData" class="flex items-center space-x-2 rounded-md bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white">
+                    <i data-lucide="download" class="h-4 w-4"></i>
+                    <span>导出配置</span>
+                </button>
+                <label class="flex cursor-pointer items-center space-x-2 rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500">
+                    <i data-lucide="upload" class="h-4 w-4"></i>
+                    <span>导入配置</span>
+                    <input type="file" class="hidden" @change="importData" accept=".json">
+                </label>
+            </div>
+        </header>
+
+        <div class="flex flex-1 overflow-hidden">
+            <!-- 左侧导航菜单 -->
+            <aside class="w-64 border-r border-slate-800 bg-slate-900/50 p-4">
+                <nav class="space-y-1">
+                    <button 
+                        @click="currentView = 'servers'" 
+                        :class="['flex w-full items-center space-x-3 rounded-lg px-4 py-3 text-sm font-medium transition', currentView === 'servers' ? 'bg-indigo-600/10 text-indigo-400' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200']"
+                    >
+                        <i data-lucide="server" class="h-5 w-5"></i>
+                        <span>服务器资产</span>
+                    </button>
+                    <button 
+                        @click="currentView = 'tasks'" 
+                        :class="['flex w-full items-center space-x-3 rounded-lg px-4 py-3 text-sm font-medium transition', currentView === 'tasks' || currentView === 'task-detail' ? 'bg-indigo-600/10 text-indigo-400' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200']"
+                    >
+                        <i data-lucide="clipboard-list" class="h-5 w-5"></i>
+                        <span>SOP 任务库</span>
+                    </button>
+                    <button 
+                        @click="currentView = 'chains'" 
+                        :class="['flex w-full items-center space-x-3 rounded-lg px-4 py-3 text-sm font-medium transition', currentView === 'chains' || currentView === 'chain-detail' ? 'bg-indigo-600/10 text-indigo-400' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200']"
+                    >
+                        <i data-lucide="layers" class="h-5 w-5"></i>
+                        <span>任务链管理</span>
+                    </button>
+                    <button 
+                        @click="currentView = 'commands'" 
+                        :class="['flex w-full items-center space-x-3 rounded-lg px-4 py-3 text-sm font-medium transition', currentView === 'commands' ? 'bg-indigo-600/10 text-indigo-400' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200']"
+                    >
+                        <i data-lucide="terminal" class="h-5 w-5"></i>
+                        <span>命令库</span>
+                    </button>
+                </nav>
+
+                <div class="mt-8 px-4">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500">统计信息</h3>
+                    <div class="mt-4 space-y-3">
+                        <div class="flex justify-between text-sm">
+                            <span class="text-slate-400">总服务器</span>
+                            <span class="font-mono text-indigo-400">{{ servers.length }}</span>
+                        </div>
+                        <div class="flex justify-between text-sm">
+                            <span class="text-slate-400">SOP 任务</span>
+                            <span class="font-mono text-indigo-400">{{ tasks.length }}</span>
+                        </div>
+                        <div class="flex justify-between text-sm">
+                            <span class="text-slate-400">任务链</span>
+                            <span class="font-mono text-indigo-400">{{ taskChains.length }}</span>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- 右侧主视图 -->
+            <main class="flex-1 overflow-y-auto bg-slate-950 p-8">
+                <transition name="fade" mode="out-in">
+                    <!-- 服务器管理视图 -->
+                    <div v-if="currentView === 'servers'" key="servers">
+                        <div class="mb-8 flex items-end justify-between">
+                            <div>
+                                <h2 class="text-2xl font-bold text-white">服务器资产管理</h2>
+                                <p class="mt-1 text-slate-400 text-sm">管理您的物理机、虚拟机及云服务器资产</p>
+                            </div>
+                            <button @click="openServerModal()" class="flex items-center space-x-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-500">
+                                <i data-lucide="plus" class="h-4 w-4"></i>
+                                <span>添加服务器</span>
+                            </button>
+                        </div>
+
+                        <!-- 搜索与筛选 -->
+                        <div class="mb-6 flex space-x-4">
+                            <div class="relative flex-1">
+                                <i data-lucide="search" class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"></i>
+                                <input 
+                                    v-model="serverSearch" 
+                                    type="text" 
+                                    placeholder="搜索名称、IP 或备注..." 
+                                    class="w-full rounded-lg border border-slate-800 bg-slate-900 py-2 pl-10 pr-4 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                >
+                            </div>
+                            <select v-model="serverEnvFilter" class="rounded-lg border border-slate-800 bg-slate-900 px-4 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none">
+                                <option value="all">所有环境</option>
+                                <option value="prod">生产环境</option>
+                                <option value="test">测试环境</option>
+                            </select>
+                        </div>
+
+                        <!-- 服务器列表表格 -->
+                        <div class="overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-xl">
+                            <table class="w-full text-left text-sm">
+                                <thead class="bg-slate-800/50 text-slate-400">
+                                    <tr>
+                                        <th class="px-6 py-4 font-semibold uppercase tracking-wider">ID</th>
+                                        <th class="px-6 py-4 font-semibold uppercase tracking-wider">名称</th>
+                                        <th class="px-6 py-4 font-semibold uppercase tracking-wider">IP 地址</th>
+                                        <th class="px-6 py-4 font-semibold uppercase tracking-wider">环境</th>
+                                        <th class="px-6 py-4 font-semibold uppercase tracking-wider">备注</th>
+                                        <th class="px-6 py-4 text-right font-semibold uppercase tracking-wider">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-800">
+                                    <tr v-for="server in filteredServers" :key="server.id" class="transition hover:bg-slate-800/30">
+                                        <td class="px-6 py-4 font-mono text-slate-500">{{ server.id }}</td>
+                                        <td class="px-6 py-4 font-medium text-slate-200">{{ server.name }}</td>
+                                        <td class="px-6 py-4 font-mono text-indigo-400">{{ server.ip }}</td>
+                                        <td class="px-6 py-4">
+                                            <span :class="['inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium', server.env === 'prod' ? 'bg-red-500/10 text-red-400' : 'bg-emerald-500/10 text-emerald-400']">
+                                                {{ server.env === 'prod' ? '生产' : '测试' }}
+                                            </span>
+                                        </td>
+                                        <td class="px-6 py-4 text-slate-400">{{ server.notes || '-' }}</td>
+                                        <td class="px-6 py-4 text-right">
+                                            <div class="flex justify-end space-x-2">
+                                                <button @click="openServerModal(server)" class="p-1 text-slate-500 transition hover:text-indigo-400">
+                                                    <i data-lucide="edit-2" class="h-4 w-4"></i>
+                                                </button>
+                                                <button @click="confirmDeleteServer(server)" class="p-1 text-slate-500 transition hover:text-red-400">
+                                                    <i data-lucide="trash-2" class="h-4 w-4"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    <tr v-if="filteredServers.length === 0">
+                                        <td colspan="6" class="px-6 py-12 text-center text-slate-500">
+                                            未找到匹配的服务器资产
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- SOP 任务管理视图 -->
+                    <div v-else-if="currentView === 'tasks'" key="tasks">
+                        <div class="mb-8 flex items-end justify-between">
+                            <div>
+                                <h2 class="text-2xl font-bold text-white">SOP 任务库</h2>
+                                <p class="mt-1 text-slate-400 text-sm">标准作业程序，确保运维操作的一致性与安全性</p>
+                            </div>
+                            <button @click="openTaskModal()" class="flex items-center space-x-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-500">
+                                <i data-lucide="plus" class="h-4 w-4"></i>
+                                <span>创建新任务</span>
+                            </button>
+                        </div>
+
+                        <!-- 任务列表卡片 -->
+                        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                            <div v-for="task in tasks" :key="task.id" class="group flex flex-col rounded-xl border border-slate-800 bg-slate-900 p-6 transition hover:border-indigo-500/50 hover:shadow-2xl hover:shadow-indigo-500/10">
+                                <div class="mb-4 flex items-start justify-between">
+                                    <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-indigo-400 group-hover:bg-indigo-600 group-hover:text-white transition">
+                                        <i data-lucide="file-text" class="h-5 w-5"></i>
+                                    </div>
+                                    <div class="flex space-x-1 opacity-0 group-hover:opacity-100 transition">
+                                        <button @click="openTaskModal(task)" class="p-1.5 text-slate-500 hover:text-indigo-400">
+                                            <i data-lucide="edit-2" class="h-4 w-4"></i>
+                                        </button>
+                                        <button @click="confirmDeleteTask(task)" class="p-1.5 text-slate-500 hover:text-red-400">
+                                            <i data-lucide="trash-2" class="h-4 w-4"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <h3 class="text-lg font-bold text-white">{{ task.title }}</h3>
+                                <p class="mt-2 flex-1 text-sm text-slate-400 line-clamp-2">{{ task.description || '暂无描述' }}</p>
+                                <div class="mt-6 flex items-center justify-between border-t border-slate-800 pt-4">
+                                    <span class="text-xs font-medium text-slate-500">{{ task.steps.length }} 个操作步骤</span>
+                                    <button @click="viewTaskSteps(task)" class="text-sm font-semibold text-indigo-400 hover:text-indigo-300">
+                                        查看详情 &rarr;
+                                    </button>
+                                </div>
+                            </div>
+                            <div v-if="tasks.length === 0" class="col-span-full py-20 text-center">
+                                <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-slate-900 text-slate-700">
+                                    <i data-lucide="clipboard-list" class="h-8 w-8"></i>
+                                </div>
+                                <h4 class="text-lg font-medium text-slate-400">暂无 SOP 任务</h4>
+                                <p class="mt-1 text-slate-500 text-sm">点击右上角按钮开始创建您的第一个运维流程</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 任务步骤详情视图 -->
+                    <div v-else-if="currentView === 'task-detail'" key="task-detail">
+                        <div class="mb-8">
+                            <button @click="currentView = 'tasks'" class="mb-4 flex items-center space-x-2 text-sm font-medium text-slate-500 hover:text-white transition">
+                                <i data-lucide="arrow-left" class="h-4 w-4"></i>
+                                <span>返回任务列表</span>
+                            </button>
+                            <div class="flex items-end justify-between">
+                                <div>
+                                    <h2 class="text-3xl font-bold text-white">{{ activeTask.title }}</h2>
+                                    <p class="mt-2 text-slate-400">{{ activeTask.description }}</p>
+                                </div>
+                                <div class="flex space-x-3">
+                                    <button @click="toggleAllSteps" class="rounded-lg border border-slate-800 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">
+                                        {{ allStepsCollapsed ? '展开全部' : '折叠全部' }}
+                                    </button>
+                                    <button @click="resetProgress" class="rounded-lg border border-slate-800 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">
+                                        重置进度
+                                    </button>
+                                    <button @click="openTaskModal(activeTask)" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500">
+                                        编辑步骤
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 步骤列表 -->
+                        <div class="space-y-6">
+                            <div v-for="(step, index) in activeTask.steps" :key="index" class="relative flex space-x-6">
+                                <!-- 步骤连接线 -->
+                                <div v-if="index !== activeTask.steps.length - 1" class="absolute left-6 top-12 h-full w-0.5 bg-slate-800"></div>
+                                
+                                <!-- 步骤序号/Checkbox -->
+                                <div class="relative z-10 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full border-2 border-slate-800 bg-slate-900 transition" :class="{'border-indigo-500 bg-indigo-500/10': step.completed}">
+                                    <input type="checkbox" v-model="step.completed" class="h-6 w-6 cursor-pointer rounded border-slate-700 bg-slate-800 text-indigo-600 focus:ring-indigo-500 focus:ring-offset-slate-900">
+                                </div>
+
+                                <!-- 步骤内容卡片 -->
+                                <div class="flex-1 rounded-xl border border-slate-800 bg-slate-900 shadow-lg transition" :class="{'opacity-60': step.completed}">
+                                    <div @click="step.collapsed = !step.collapsed" class="flex cursor-pointer items-center justify-between p-6" :class="{'border-b border-slate-800': !step.collapsed}">
+                                        <div class="flex items-center space-x-3">
+                                            <span class="text-xs font-bold uppercase tracking-widest text-indigo-500">步骤 {{ index + 1 }}</span>
+                                            <h4 class="text-lg font-bold text-white">{{ step.title }}</h4>
+                                        </div>
+                                        <div class="flex items-center space-x-4">
+                                            <div v-if="step.serverId" class="hidden items-center space-x-2 rounded-md bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 sm:flex">
+                                                <i data-lucide="server" class="h-3 w-3"></i>
+                                                <span>{{ getServerName(step.serverId) }}</span>
+                                            </div>
+                                            <i :data-lucide="step.collapsed ? 'chevron-down' : 'chevron-up'" class="h-5 w-5 text-slate-500"></i>
+                                        </div>
+                                    </div>
+
+                                    <!-- 折叠内容 -->
+                                    <div v-show="!step.collapsed" class="p-6 pt-0 mt-4">
+                                        <!-- 命令区域 -->
+                                        <div class="group relative mb-4">
+                                            <div class="overflow-x-auto rounded-lg bg-slate-950 p-4 font-mono text-sm leading-relaxed text-emerald-400">
+                                                <pre><code>{{ step.command }}</code></pre>
+                                            </div>
+                                            <button 
+                                                @click.stop="copyCommand(step.command, $event)" 
+                                                class="absolute right-3 top-3 rounded-md bg-slate-800 p-2 text-slate-400 opacity-0 transition hover:bg-slate-700 hover:text-white group-hover:opacity-100"
+                                                title="复制命令"
+                                            >
+                                                <i data-lucide="copy" class="h-4 w-4"></i>
+                                            </button>
+                                        </div>
+
+                                        <div v-if="step.expected || step.imageUrl" class="rounded-lg border border-slate-800/50 bg-slate-800/20 p-4">
+                                            <div class="mb-1 flex items-center space-x-2 text-xs font-semibold uppercase text-slate-500">
+                                                <i data-lucide="info" class="h-3 w-3"></i>
+                                                <span>预期结果</span>
+                                            </div>
+                                            <p v-if="step.expected" class="whitespace-pre-wrap text-sm text-slate-300">{{ step.expected }}</p>
+                                            <div v-if="step.imageUrl" class="mt-3 overflow-hidden rounded-lg border border-slate-800">
+                                                <img :src="step.imageUrl" class="max-h-96 w-auto object-contain" alt="预期结果图片" referrerPolicy="no-referrer">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 任务链管理视图 -->
+                    <div v-else-if="currentView === 'chains'" key="chains">
+                        <div class="mb-8 flex items-end justify-between">
+                            <div>
+                                <h2 class="text-2xl font-bold text-white">任务链管理</h2>
+                                <p class="mt-1 text-slate-400 text-sm">将多个 SOP 任务串联起来，实现更复杂的自动化流程</p>
+                            </div>
+                            <button @click="openChainModal()" class="flex items-center space-x-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-500">
+                                <i data-lucide="plus" class="h-4 w-4"></i>
+                                <span>创建任务链</span>
+                            </button>
+                        </div>
+
+                        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                            <div v-for="chain in taskChains" :key="chain.id" class="group flex flex-col rounded-xl border border-slate-800 bg-slate-900 p-6 transition hover:border-indigo-500/50 hover:shadow-2xl hover:shadow-indigo-500/10">
+                                <div class="mb-4 flex items-start justify-between">
+                                    <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-800 text-indigo-400 group-hover:bg-indigo-600 group-hover:text-white transition">
+                                        <i data-lucide="layers" class="h-5 w-5"></i>
+                                    </div>
+                                    <div class="flex space-x-1 opacity-0 group-hover:opacity-100 transition">
+                                        <button @click="openChainModal(chain)" class="p-1.5 text-slate-500 hover:text-indigo-400">
+                                            <i data-lucide="edit-2" class="h-4 w-4"></i>
+                                        </button>
+                                        <button @click="confirmDeleteChain(chain)" class="p-1.5 text-slate-500 hover:text-red-400">
+                                            <i data-lucide="trash-2" class="h-4 w-4"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <h3 class="text-lg font-bold text-white">{{ chain.name }}</h3>
+                                <p class="mt-2 flex-1 text-sm text-slate-400 line-clamp-2">{{ chain.description || '暂无描述' }}</p>
+                                <div class="mt-6 flex items-center justify-between border-t border-slate-800 pt-4">
+                                    <span class="text-xs font-medium text-slate-500">{{ chain.taskIds.length }} 个关联任务</span>
+                                    <button @click="viewChainDetail(chain)" class="text-sm font-semibold text-indigo-400 hover:text-indigo-300">
+                                        查看详情 &rarr;
+                                    </button>
+                                </div>
+                            </div>
+                            <div v-if="taskChains.length === 0" class="col-span-full py-20 text-center">
+                                <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-slate-900 text-slate-700">
+                                    <i data-lucide="layers" class="h-8 w-8"></i>
+                                </div>
+                                <h4 class="text-lg font-medium text-slate-400">暂无任务链</h4>
+                                <p class="mt-1 text-slate-500 text-sm">点击右上角按钮开始串联您的 SOP 流程</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 任务链详情视图 -->
+                    <div v-else-if="currentView === 'chain-detail'" key="chain-detail">
+                        <div class="mb-8">
+                            <button @click="currentView = 'chains'" class="mb-4 flex items-center space-x-2 text-sm font-medium text-slate-500 hover:text-white transition">
+                                <i data-lucide="arrow-left" class="h-4 w-4"></i>
+                                <span>返回任务链列表</span>
+                            </button>
+                            <div class="flex items-end justify-between">
+                                <div>
+                                    <h2 class="text-3xl font-bold text-white">{{ activeChain.name }}</h2>
+                                    <p class="mt-2 text-slate-400">{{ activeChain.description }}</p>
+                                </div>
+                                <button @click="openChainModal(activeChain)" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-500">
+                                    管理任务顺序
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-4">
+                            <div v-for="(taskId, index) in activeChain.taskIds" :key="taskId" class="flex items-center space-x-4 rounded-xl border border-slate-800 bg-slate-900 p-4 transition hover:bg-slate-800/50">
+                                <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-slate-800 text-sm font-bold text-indigo-400">
+                                    {{ index + 1 }}
+                                </div>
+                                <div class="flex-1">
+                                    <h4 class="font-bold text-white">{{ getTaskById(taskId)?.title || '未知任务' }}</h4>
+                                    <p class="text-xs text-slate-500">{{ getTaskById(taskId)?.steps.length || 0 }} 个步骤</p>
+                                </div>
+                                <button @click="viewTaskSteps(getTaskById(taskId))" class="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition">
+                                    去执行 SOP
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 命令库视图 -->
+                    <div v-else-if="currentView === 'commands'" key="commands">
+                        <div class="mb-8 flex items-end justify-between">
+                            <div>
+                                <h2 class="text-2xl font-bold text-white">Shell 命令库</h2>
+                                <p class="mt-1 text-slate-400 text-sm">快速查找并导出所有 SOP 任务中的 Shell 命令</p>
+                            </div>
+                            <button @click="exportCommands" class="flex items-center space-x-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-500">
+                                <i data-lucide="download" class="h-4 w-4"></i>
+                                <span>一键导出命令</span>
+                            </button>
+                        </div>
+
+                        <!-- 搜索 -->
+                        <div class="mb-6">
+                            <div class="relative">
+                                <i data-lucide="search" class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"></i>
+                                <input 
+                                    v-model="commandSearch" 
+                                    type="text" 
+                                    placeholder="搜索命令内容、任务名称或步骤标题..." 
+                                    class="w-full rounded-lg border border-slate-800 bg-slate-900 py-3 pl-10 pr-4 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                >
+                            </div>
+                        </div>
+
+                        <!-- 命令列表 -->
+                        <div class="space-y-4">
+                            <div v-if="allCommands.length === 0" class="flex flex-col items-center justify-center py-20 text-slate-500">
+                                <i data-lucide="terminal" class="mb-4 h-12 w-12 opacity-20"></i>
+                                <p>未找到匹配的命令</p>
+                            </div>
+                            <div v-for="cmd in allCommands" :key="cmd.id" class="group relative rounded-xl border border-slate-800 bg-slate-900 p-5 transition hover:border-indigo-500/50 hover:bg-slate-800/30">
+                                <div class="mb-3 flex items-center justify-between">
+                                    <div class="flex items-center space-x-3">
+                                        <span class="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                            {{ cmd.taskName }}
+                                        </span>
+                                        <h4 class="text-sm font-semibold text-slate-200">{{ cmd.stepTitle }}</h4>
+                                    </div>
+                                    <button @click="copyCommand(cmd.command, $event)" class="rounded-md bg-slate-800 p-1.5 text-slate-400 transition hover:bg-slate-700 hover:text-white">
+                                        <i data-lucide="copy" class="h-4 w-4"></i>
+                                    </button>
+                                </div>
+                                <div class="relative overflow-hidden rounded-lg bg-slate-950 p-4">
+                                    <pre class="overflow-x-auto font-mono text-sm text-emerald-400"><code>{{ cmd.command }}</code></pre>
+                                </div>
+                                <div v-if="cmd.serverId" class="mt-3 flex items-center space-x-2 text-xs text-slate-500">
+                                    <i data-lucide="server" class="h-3 w-3"></i>
+                                    <span>关联服务器: {{ getServerName(cmd.serverId) }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </transition>
+            </main>
+        </div>
+
+        <!-- 服务器编辑弹窗 -->
+        <div v-if="showServerModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm">
+            <div class="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
+                <h3 class="text-xl font-bold text-white">{{ editingServer.id ? '编辑服务器' : '添加服务器' }}</h3>
+                <div class="mt-6 space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-400">服务器名称</label>
+                        <input v-model="editingServer.name" type="text" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-2 text-slate-200 focus:border-indigo-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-400">IP 地址</label>
+                        <input v-model="editingServer.ip" type="text" placeholder="0.0.0.0" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-2 text-slate-200 focus:border-indigo-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-400">环境分类</label>
+                        <select v-model="editingServer.env" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-2 text-slate-200 focus:border-indigo-500 focus:outline-none">
+                            <option value="test">测试环境</option>
+                            <option value="prod">生产环境</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-400">备注</label>
+                        <textarea v-model="editingServer.notes" rows="3" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-2 text-slate-200 focus:border-indigo-500 focus:outline-none"></textarea>
+                    </div>
+                </div>
+                <div class="mt-8 flex justify-end space-x-3">
+                    <button @click="showServerModal = false" class="rounded-lg px-4 py-2 text-sm font-medium text-slate-400 hover:text-white">取消</button>
+                    <button @click="saveServer" class="rounded-lg bg-indigo-600 px-6 py-2 text-sm font-semibold text-white hover:bg-indigo-500">保存</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 任务编辑弹窗 (全屏) -->
+        <div v-if="showTaskModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm">
+            <div class="h-full w-full max-w-4xl overflow-y-auto rounded-none border-slate-800 bg-slate-900 p-8 shadow-2xl md:h-[90vh] md:rounded-2xl md:border">
+                <div class="mb-8 flex items-center justify-between">
+                    <h3 class="text-2xl font-bold text-white">{{ editingTask.id ? '编辑 SOP 任务' : '创建 SOP 任务' }}</h3>
+                    <button @click="showTaskModal = false" class="text-slate-500 hover:text-white">
+                        <i data-lucide="x" class="h-6 w-6"></i>
+                    </button>
+                </div>
+
+                <div class="space-y-8">
+                    <!-- 基本信息 -->
+                    <div class="grid gap-6 md:grid-cols-2">
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-slate-400">任务标题</label>
+                            <input v-model="editingTask.title" type="text" placeholder="例如：数据库定期备份流程" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-2 text-slate-200 focus:border-indigo-500 focus:outline-none">
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-slate-400">任务描述</label>
+                            <textarea v-model="editingTask.description" rows="2" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-2 text-slate-200 focus:border-indigo-500 focus:outline-none"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- 步骤编辑 -->
+                    <div>
+                        <div class="mb-4 flex items-center justify-between">
+                            <h4 class="text-lg font-bold text-white">操作步骤 ({{ editingTask.steps.length }})</h4>
+                            <div class="flex items-center space-x-4">
+                                <span class="text-xs text-slate-500">可拖拽排序</span>
+                                <button @click="addStep" class="flex items-center space-x-2 text-sm font-semibold text-indigo-400 hover:text-indigo-300">
+                                    <i data-lucide="plus-circle" class="h-4 w-4"></i>
+                                    <span>添加步骤</span>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div id="step-list" class="space-y-6">
+                            <div v-for="(step, index) in editingTask.steps" :key="step.tempId" :data-id="index" class="relative rounded-xl border border-slate-800 bg-slate-950/50 p-6">
+                                <div class="absolute right-4 top-4 flex items-center space-x-2">
+                                    <div class="flex items-center space-x-1 mr-2 border-r border-slate-800 pr-2">
+                                        <button @click="moveStepUp(index)" :disabled="index === 0" class="p-1 text-slate-600 hover:text-indigo-400 disabled:opacity-30 disabled:hover:text-slate-600 transition" title="上移">
+                                            <i data-lucide="chevron-up" class="h-4 w-4"></i>
+                                        </button>
+                                        <button @click="moveStepDown(index)" :disabled="index === editingTask.steps.length - 1" class="p-1 text-slate-600 hover:text-indigo-400 disabled:opacity-30 disabled:hover:text-slate-600 transition" title="下移">
+                                            <i data-lucide="chevron-down" class="h-4 w-4"></i>
+                                        </button>
+                                    </div>
+                                    <div class="drag-handle p-1.5 text-slate-600 hover:text-white transition" title="拖拽排序">
+                                        <i data-lucide="grip-vertical" class="h-4 w-4"></i>
+                                    </div>
+                                    <button @click="removeStep(index)" class="p-1.5 text-slate-600 hover:text-red-500 transition" title="删除步骤">
+                                        <i data-lucide="trash-2" class="h-4 w-4"></i>
+                                    </button>
+                                </div>
+                                <div class="mb-4 flex items-center space-x-3">
+                                    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white uppercase">S{{ index + 1 }}</span>
+                                    <input v-model="step.title" type="text" placeholder="步骤标题" class="flex-1 border-b border-slate-800 bg-transparent py-1 text-lg font-bold text-white focus:border-indigo-500 focus:outline-none">
+                                </div>
+                                <div class="grid gap-4 md:grid-cols-2">
+                                    <div class="md:col-span-2">
+                                        <label class="block text-xs font-medium text-slate-500 uppercase tracking-wider">关联服务器</label>
+                                        <select v-model="step.serverId" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none">
+                                            <option :value="null">不关联特定服务器</option>
+                                            <option v-for="s in servers" :key="s.id" :value="s.id">{{ s.name }} ({{ s.ip }})</option>
+                                        </select>
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="block text-xs font-medium text-slate-500 uppercase tracking-wider">Shell 命令</label>
+                                        <textarea v-model="step.command" rows="3" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-sm text-emerald-400 focus:border-indigo-500 focus:outline-none"></textarea>
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="block text-xs font-medium text-slate-500 uppercase tracking-wider">预期结果说明 (支持粘贴图片)</label>
+                                        <div class="mt-1 flex flex-col space-y-3">
+                                            <textarea 
+                                                v-model="step.expected" 
+                                                rows="2" 
+                                                placeholder="例如：输出包含 'Backup success' 字样。支持直接粘贴图片。" 
+                                                @paste="handleStepPaste($event, index)"
+                                                class="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
+                                            ></textarea>
+                                            
+                                            <div class="flex items-center space-x-4">
+                                                <label class="flex cursor-pointer items-center space-x-2 rounded-md bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white">
+                                                    <i data-lucide="image" class="h-3.5 w-3.5"></i>
+                                                    <span>{{ step.imageUrl ? '更换图片' : '添加图片' }}</span>
+                                                    <input type="file" class="hidden" @change="handleStepImageUpload($event, index)" accept="image/*">
+                                                </label>
+                                                <button v-if="step.imageUrl" @click="step.imageUrl = null" class="text-xs font-medium text-red-500 hover:text-red-400 transition">
+                                                    移除图片
+                                                </button>
+                                            </div>
+
+                                            <div v-if="step.imageUrl" class="relative w-32 overflow-hidden rounded-lg border border-slate-800">
+                                                <img :src="step.imageUrl" class="h-20 w-full object-cover" alt="预览">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="sticky bottom-0 mt-12 flex justify-end space-x-4 border-t border-slate-800 bg-slate-900 py-6">
+                    <button @click="showTaskModal = false" class="rounded-lg px-6 py-2 text-sm font-medium text-slate-400 hover:text-white">取消</button>
+                    <button @click="saveTask" class="rounded-lg bg-indigo-600 px-10 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 hover:bg-indigo-500">完成并保存任务</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 任务链编辑弹窗 -->
+        <div v-if="showChainModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm">
+            <div class="h-full w-full max-w-3xl overflow-y-auto rounded-none border-slate-800 bg-slate-900 p-8 shadow-2xl md:h-[80vh] md:rounded-2xl md:border">
+                <div class="mb-8 flex items-center justify-between">
+                    <h3 class="text-2xl font-bold text-white">{{ editingChain.id ? '编辑任务链' : '创建任务链' }}</h3>
+                    <button @click="showChainModal = false" class="text-slate-500 hover:text-white">
+                        <i data-lucide="x" class="h-6 w-6"></i>
+                    </button>
+                </div>
+
+                <div class="space-y-6">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-400">任务链名称</label>
+                        <input v-model="editingChain.name" type="text" placeholder="例如：新服务器上线全流程" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-2 text-slate-200 focus:border-indigo-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-400">描述</label>
+                        <textarea v-model="editingChain.description" rows="2" class="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-4 py-2 text-slate-200 focus:border-indigo-500 focus:outline-none"></textarea>
+                    </div>
+
+                    <div>
+                        <div class="mb-4 flex items-center justify-between">
+                            <h4 class="text-lg font-bold text-white">包含的任务 ({{ editingChain.taskIds.length }})</h4>
+                            <div class="flex space-x-4">
+                                <select @change="addTaskToChain($event.target.value); $event.target.value = ''" class="rounded-lg border border-slate-800 bg-slate-950 px-3 py-1 text-sm text-slate-300 focus:border-indigo-500 focus:outline-none">
+                                    <option value="">+ 添加任务到链</option>
+                                    <option v-for="t in tasks" :key="t.id" :value="t.id">{{ t.title }}</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div id="chain-task-list" class="space-y-3">
+                            <div v-for="(taskId, index) in editingChain.taskIds" :key="index + '-' + taskId" :data-id="index" class="flex items-center space-x-4 rounded-xl border border-slate-800 bg-slate-950 p-4">
+                                <div class="flex items-center space-x-1 border-r border-slate-800 pr-2">
+                                    <button @click="moveChainTaskUp(index)" :disabled="index === 0" class="p-1 text-slate-600 hover:text-indigo-400 disabled:opacity-30 disabled:hover:text-slate-600 transition">
+                                        <i data-lucide="chevron-up" class="h-4 w-4"></i>
+                                    </button>
+                                    <button @click="moveChainTaskDown(index)" :disabled="index === editingChain.taskIds.length - 1" class="p-1 text-slate-600 hover:text-indigo-400 disabled:opacity-30 disabled:hover:text-slate-600 transition">
+                                        <i data-lucide="chevron-down" class="h-4 w-4"></i>
+                                    </button>
+                                </div>
+                                <div class="drag-handle text-slate-600 hover:text-white transition">
+                                    <i data-lucide="grip-vertical" class="h-4 w-4"></i>
+                                </div>
+                                <div class="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs font-bold text-indigo-400">
+                                    {{ index + 1 }}
+                                </div>
+                                <div class="flex-1">
+                                    <h5 class="font-bold text-white">{{ getTaskById(taskId)?.title || '未知任务' }}</h5>
+                                </div>
+                                <button @click="removeTaskFromChain(index)" class="text-slate-600 hover:text-red-500 transition">
+                                    <i data-lucide="trash-2" class="h-4 w-4"></i>
+                                </button>
+                            </div>
+                            <div v-if="editingChain.taskIds.length === 0" class="rounded-xl border border-dashed border-slate-800 py-8 text-center text-slate-600">
+                                暂未添加任务，请从上方下拉框选择
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-12 flex justify-end space-x-4 border-t border-slate-800 pt-6">
+                    <button @click="showChainModal = false" class="rounded-lg px-6 py-2 text-sm font-medium text-slate-400 hover:text-white">取消</button>
+                    <button @click="saveChain" class="rounded-lg bg-indigo-600 px-10 py-2 text-sm font-semibold text-white hover:bg-indigo-500">保存任务链</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 全局通知 -->
+        <div v-if="notification.show" class="fixed bottom-8 right-8 z-[100] flex items-center space-x-3 rounded-lg border border-slate-800 bg-slate-900 px-6 py-4 shadow-2xl transition-all duration-300">
+            <div :class="['flex h-8 w-8 items-center justify-center rounded-full', notification.type === 'success' ? 'bg-emerald-500/20 text-emerald-500' : 'bg-red-500/20 text-red-500']">
+                <i :data-lucide="notification.type === 'success' ? 'check' : 'alert-circle'" class="h-5 w-5"></i>
+            </div>
+            <span class="text-sm font-medium text-slate-200">{{ notification.message }}</span>
+        </div>
+    </div>
+
+    <script>
+        // 全局错误捕获，帮助调试
+        window.onerror = function(msg, url, line, col, error) {
+            console.error('OpsMaster Error:', msg, 'at', url, 'line', line, 'col', col, error);
+            return false;
+        };
+
+        const { createApp, ref, computed, onMounted, watch, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                // 视图状态
+                const currentView = ref('servers'); // servers, tasks, task-detail, chains, chain-detail
+                const activeTask = ref(null);
+                const activeChain = ref(null);
+                
+                // 数据模型
+                const servers = ref([]);
+                const tasks = ref([]);
+                const taskChains = ref([]);
+                
+                // 搜索与筛选
+                const serverSearch = ref('');
+                const serverEnvFilter = ref('all');
+                const commandSearch = ref('');
+                
+                // 弹窗状态
+                const showServerModal = ref(false);
+                const editingServer = ref({ name: '', ip: '', env: 'test', notes: '' });
+                
+                const showTaskModal = ref(false);
+                const editingTask = ref({ title: '', description: '', steps: [] });
+
+                const showChainModal = ref(false);
+                const editingChain = ref({ name: '', description: '', taskIds: [] });
+
+                // 折叠状态
+                const allStepsCollapsed = ref(false);
+
+                // 通知状态
+                const notification = ref({ show: false, message: '', type: 'success' });
+
+                // 初始化 Lucide 图标
+                const initIcons = () => {
+                    nextTick(() => {
+                        if (window.lucide) {
+                            lucide.createIcons();
+                        }
+                    });
+                };
+
+                // 初始化拖拽
+                const initSortable = (id, list, onUpdate) => {
+                    nextTick(() => {
+                        const el = document.getElementById(id);
+                        if (el && window.Sortable) {
+                            Sortable.create(el, {
+                                handle: '.drag-handle',
+                                ghostClass: 'sortable-ghost',
+                                animation: 150,
+                                onEnd: (evt) => {
+                                    const { oldIndex, newIndex } = evt;
+                                    const item = list.splice(oldIndex, 1)[0];
+                                    list.splice(newIndex, 0, item);
+                                    if (onUpdate) onUpdate();
+                                }
+                            });
+                        }
+                    });
+                };
+
+                // --- 数据持久化逻辑 ---
+                
+                // 从 LocalStorage 加载
+                const loadData = () => {
+                    const savedServers = localStorage.getItem('ops_servers');
+                    const savedTasks = localStorage.getItem('ops_tasks');
+                    const savedChains = localStorage.getItem('ops_chains');
+                    
+                    if (savedServers) servers.value = JSON.parse(savedServers);
+                    if (savedTasks) tasks.value = JSON.parse(savedTasks);
+                    if (savedChains) taskChains.value = JSON.parse(savedChains);
+                };
+
+                // 自动保存到 LocalStorage
+                watch([servers, tasks, taskChains], () => {
+                    localStorage.setItem('ops_servers', JSON.stringify(servers.value));
+                    localStorage.setItem('ops_tasks', JSON.stringify(tasks.value));
+                    localStorage.setItem('ops_chains', JSON.stringify(taskChains.value));
+                }, { deep: true });
+
+                // 导出数据为 JSON 文件
+                const exportData = () => {
+                    const data = {
+                        version: '1.1',
+                        exportDate: new Date().toISOString(),
+                        servers: servers.value,
+                        tasks: tasks.value,
+                        taskChains: taskChains.value
+                    };
+                    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `ops_config_${new Date().getTime()}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    showNotify('配置已导出成功');
+                };
+
+                // 导入 JSON 配置文件
+                const importData = (event) => {
+                    const file = event.target.files[0];
+                    if (!file) return;
+
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        try {
+                            const data = JSON.parse(e.target.result);
+                            if (data.servers && data.tasks) {
+                                if (confirm('导入将覆盖当前所有数据，确定继续吗？')) {
+                                    servers.value = data.servers;
+                                    tasks.value = data.tasks;
+                                    taskChains.value = data.taskChains || [];
+                                    showNotify('数据导入成功');
+                                }
+                            } else {
+                                showNotify('无效的配置文件格式', 'error');
+                            }
+                        } catch (err) {
+                            showNotify('解析文件失败', 'error');
+                        }
+                    };
+                    reader.readAsText(file);
+                    // 重置 input 以便下次触发
+                    event.target.value = '';
+                };
+
+                const exportCommands = () => {
+                    const cmds = allCommands.value;
+                    if (cmds.length === 0) {
+                        showNotify('没有可导出的命令', 'error');
+                        return;
+                    }
+
+                    let content = "# SOP 命令库导出\n";
+                    content += `# 导出时间: ${new Date().toLocaleString()}\n\n`;
+
+                    cmds.forEach(c => {
+                        content += `## 任务: ${c.taskName}\n`;
+                        content += `### 步骤: ${c.stepTitle}\n`;
+                        if (c.serverId) {
+                            const server = servers.value.find(s => s.id === c.serverId);
+                            if (server) content += `> 关联服务器: ${server.name} (${server.ip})\n`;
+                        }
+                        content += "```bash\n";
+                        content += c.command + "\n";
+                        content += "```\n\n";
+                    });
+
+                    const blob = new Blob([content], { type: 'text/markdown' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `sop_commands_${Date.now()}.md`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    showNotify('命令库已导出为 Markdown');
+                };
+
+                // --- 服务器管理逻辑 ---
+
+                const filteredServers = computed(() => {
+                    return servers.value.filter(s => {
+                        const matchesSearch = s.name.toLowerCase().includes(serverSearch.value.toLowerCase()) || 
+                                             s.ip.includes(serverSearch.value) ||
+                                             (s.notes && s.notes.toLowerCase().includes(serverSearch.value.toLowerCase()));
+                        const matchesEnv = serverEnvFilter.value === 'all' || s.env === serverEnvFilter.value;
+                        return matchesSearch && matchesEnv;
+                    });
+                });
+
+                const allCommands = computed(() => {
+                    const cmds = [];
+                    tasks.value.forEach(task => {
+                        task.steps.forEach(step => {
+                            if (step.command) {
+                                cmds.push({
+                                    id: `${task.id}-${step.title}-${Math.random()}`,
+                                    taskName: task.title,
+                                    stepTitle: step.title,
+                                    command: step.command,
+                                    serverId: step.serverId
+                                });
+                            }
+                        });
+                    });
+                    
+                    if (!commandSearch.value) return cmds;
+                    
+                    const search = commandSearch.value.toLowerCase();
+                    return cmds.filter(c => 
+                        c.command.toLowerCase().includes(search) || 
+                        c.taskName.toLowerCase().includes(search) || 
+                        c.stepTitle.toLowerCase().includes(search)
+                    );
+                });
+
+                const openServerModal = (server = null) => {
+                    if (server) {
+                        editingServer.value = { ...server };
+                    } else {
+                        editingServer.value = { name: '', ip: '', env: 'test', notes: '' };
+                    }
+                    showServerModal.value = true;
+                    initIcons();
+                };
+
+                const saveServer = () => {
+                    if (!editingServer.value.name || !editingServer.value.ip) {
+                        showNotify('请填写名称和 IP 地址', 'error');
+                        return;
+                    }
+
+                    if (editingServer.value.id) {
+                        const index = servers.value.findIndex(s => s.id === editingServer.value.id);
+                        servers.value[index] = { ...editingServer.value };
+                    } else {
+                        editingServer.value.id = Date.now();
+                        servers.value.push({ ...editingServer.value });
+                    }
+                    showServerModal.value = false;
+                    showNotify('服务器信息已保存');
+                };
+
+                const confirmDeleteServer = (server) => {
+                    if (confirm(`确定要删除服务器 "${server.name}" (${server.ip}) 吗？此操作不可撤销。`)) {
+                        servers.value = servers.value.filter(s => s.id !== server.id);
+                        showNotify('服务器已移除');
+                    }
+                };
+
+                // --- 任务 (SOP) 管理逻辑 ---
+
+                const openTaskModal = (task = null) => {
+                    if (task) {
+                        // 深拷贝任务及其步骤
+                        editingTask.value = JSON.parse(JSON.stringify(task));
+                        // 为步骤添加临时 ID 用于稳定排序
+                        editingTask.value.steps.forEach(s => s.tempId = Math.random().toString(36).substr(2, 9));
+                    } else {
+                        editingTask.value = { title: '', description: '', steps: [] };
+                    }
+                    showTaskModal.value = true;
+                    initSortable('step-list', editingTask.value.steps);
+                    initIcons();
+                };
+
+                const addStep = () => {
+                    editingTask.value.steps.push({
+                        tempId: Math.random().toString(36).substr(2, 9),
+                        title: '',
+                        serverId: null,
+                        command: '',
+                        expected: '',
+                        imageUrl: null,
+                        completed: false,
+                        collapsed: false
+                    });
+                    initIcons();
+                };
+
+                const handleStepImageUpload = (event, index) => {
+                    const file = event.target.files[0];
+                    if (!file) return;
+
+                    processImage(file, index);
+                };
+
+                const handleStepPaste = (event, index) => {
+                    const items = (event.clipboardData || event.originalEvent.clipboardData).items;
+                    for (let i = 0; i < items.length; i++) {
+                        if (items[i].type.indexOf('image') !== -1) {
+                            const file = items[i].getAsFile();
+                            processImage(file, index);
+                            break;
+                        }
+                    }
+                };
+
+                const processImage = (file, index) => {
+                    if (file.size > 2 * 1024 * 1024) {
+                        showNotify('图片大小不能超过 2MB', 'error');
+                        return;
+                    }
+
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        editingTask.value.steps[index].imageUrl = e.target.result;
+                        initIcons();
+                        showNotify('图片已添加');
+                    };
+                    reader.readAsDataURL(file);
+                };
+
+                const moveStepUp = (index) => {
+                    if (index > 0) {
+                        const steps = editingTask.value.steps;
+                        [steps[index], steps[index - 1]] = [steps[index - 1], steps[index]];
+                        initIcons();
+                    }
+                };
+
+                const moveStepDown = (index) => {
+                    if (index < editingTask.value.steps.length - 1) {
+                        const steps = editingTask.value.steps;
+                        [steps[index], steps[index + 1]] = [steps[index + 1], steps[index]];
+                        initIcons();
+                    }
+                };
+
+                const removeStep = (index) => {
+                    editingTask.value.steps.splice(index, 1);
+                };
+
+                const saveTask = () => {
+                    if (!editingTask.value.title) {
+                        showNotify('请填写任务标题', 'error');
+                        return;
+                    }
+
+                    if (editingTask.value.id) {
+                        const index = tasks.value.findIndex(t => t.id === editingTask.value.id);
+                        tasks.value[index] = { ...editingTask.value };
+                        // 如果当前正在查看该任务详情，同步更新
+                        if (activeTask.value && activeTask.value.id === editingTask.value.id) {
+                            activeTask.value = tasks.value[index];
+                        }
+                    } else {
+                        editingTask.value.id = Date.now();
+                        tasks.value.push({ ...editingTask.value });
+                    }
+                    showTaskModal.value = false;
+                    showNotify('SOP 任务已保存');
+                };
+
+                const confirmDeleteTask = (task) => {
+                    if (confirm(`确定要删除 SOP 任务 "${task.title}" 吗？此操作将永久移除所有步骤配置。`)) {
+                        tasks.value = tasks.value.filter(t => t.id !== task.id);
+                        if (activeTask.value && activeTask.value.id === task.id) {
+                            currentView.value = 'tasks';
+                        }
+                        showNotify('任务已删除');
+                    }
+                };
+
+                const viewTaskSteps = (task) => {
+                    if (!task) return;
+                    activeTask.value = task;
+                    // 初始化折叠状态
+                    activeTask.value.steps.forEach(s => {
+                        if (s.collapsed === undefined) s.collapsed = false;
+                    });
+                    currentView.value = 'task-detail';
+                    initIcons();
+                };
+
+                const toggleAllSteps = () => {
+                    allStepsCollapsed.value = !allStepsCollapsed.value;
+                    activeTask.value.steps.forEach(s => s.collapsed = allStepsCollapsed.value);
+                    initIcons();
+                };
+
+                const resetProgress = () => {
+                    if (activeTask.value) {
+                        activeTask.value.steps.forEach(s => s.completed = false);
+                        showNotify('进度已重置');
+                    }
+                };
+
+                const getServerName = (id) => {
+                    const server = servers.value.find(s => s.id === id);
+                    return server ? `${server.name} (${server.ip})` : '未知服务器';
+                };
+
+                const getTaskById = (id) => {
+                    return tasks.value.find(t => t.id == id);
+                };
+
+                // --- 任务链管理逻辑 ---
+
+                const openChainModal = (chain = null) => {
+                    if (chain) {
+                        editingChain.value = JSON.parse(JSON.stringify(chain));
+                    } else {
+                        editingChain.value = { name: '', description: '', taskIds: [] };
+                    }
+                    showChainModal.value = true;
+                    initSortable('chain-task-list', editingChain.value.taskIds);
+                    initIcons();
+                };
+
+                const addTaskToChain = (taskId) => {
+                    if (!taskId) return;
+                    editingChain.value.taskIds.push(taskId);
+                    initIcons();
+                };
+
+                const removeTaskFromChain = (index) => {
+                    editingChain.value.taskIds.splice(index, 1);
+                };
+
+                const moveChainTaskUp = (index) => {
+                    if (index > 0) {
+                        const ids = editingChain.value.taskIds;
+                        [ids[index], ids[index - 1]] = [ids[index - 1], ids[index]];
+                        initIcons();
+                    }
+                };
+
+                const moveChainTaskDown = (index) => {
+                    if (index < editingChain.value.taskIds.length - 1) {
+                        const ids = editingChain.value.taskIds;
+                        [ids[index], ids[index + 1]] = [ids[index + 1], ids[index]];
+                        initIcons();
+                    }
+                };
+
+                const saveChain = () => {
+                    if (!editingChain.value.name) {
+                        showNotify('请填写任务链名称', 'error');
+                        return;
+                    }
+
+                    if (editingChain.value.id) {
+                        const index = taskChains.value.findIndex(c => c.id === editingChain.value.id);
+                        taskChains.value[index] = { ...editingChain.value };
+                        if (activeChain.value && activeChain.value.id === editingChain.value.id) {
+                            activeChain.value = taskChains.value[index];
+                        }
+                    } else {
+                        editingChain.value.id = Date.now();
+                        taskChains.value.push({ ...editingChain.value });
+                    }
+                    showChainModal.value = false;
+                    showNotify('任务链已保存');
+                };
+
+                const confirmDeleteChain = (chain) => {
+                    if (confirm(`确定要删除任务链 "${chain.name}" 吗？`)) {
+                        taskChains.value = taskChains.value.filter(c => c.id !== chain.id);
+                        if (activeChain.value && activeChain.value.id === chain.id) {
+                            currentView.value = 'chains';
+                        }
+                        showNotify('任务链已删除');
+                    }
+                };
+
+                const viewChainDetail = (chain) => {
+                    activeChain.value = chain;
+                    currentView.value = 'chain-detail';
+                    initIcons();
+                };
+
+                // --- 交互功能 ---
+
+                const copyCommand = (text, event) => {
+                    navigator.clipboard.writeText(text).then(() => {
+                        showNotify('命令已复制到剪贴板');
+                        
+                        // 视觉反馈：改变图标
+                        const btn = event.currentTarget;
+                        const originalIcon = btn.innerHTML;
+                        btn.innerHTML = '<i data-lucide="check" class="h-4 w-4 text-emerald-500"></i>';
+                        initIcons();
+                        
+                        setTimeout(() => {
+                            btn.innerHTML = originalIcon;
+                            initIcons();
+                        }, 2000);
+                    });
+                };
+
+                const showNotify = (message, type = 'success') => {
+                    notification.value = { show: true, message, type };
+                    initIcons();
+                    setTimeout(() => {
+                        notification.value.show = false;
+                    }, 3000);
+                };
+
+                // 监听视图切换以重新初始化图标
+                watch(currentView, () => {
+                    initIcons();
+                });
+
+                onMounted(() => {
+                    loadData();
+                    initIcons();
+                });
+
+                return {
+                    currentView,
+                    activeTask,
+                    activeChain,
+                    servers,
+                    tasks,
+                    taskChains,
+                    serverSearch,
+                    serverEnvFilter,
+                    filteredServers,
+                    showServerModal,
+                    editingServer,
+                    showTaskModal,
+                    editingTask,
+                    showChainModal,
+                    editingChain,
+                    allStepsCollapsed,
+                    notification,
+                    exportData,
+                    importData,
+                    commandSearch,
+                    allCommands,
+                    exportCommands,
+                    openServerModal,
+                    saveServer,
+                    confirmDeleteServer,
+                    openTaskModal,
+                    addStep,
+                    handleStepImageUpload,
+                    handleStepPaste,
+                    moveStepUp,
+                    moveStepDown,
+                    removeStep,
+                    saveTask,
+                    confirmDeleteTask,
+                    viewTaskSteps,
+                    toggleAllSteps,
+                    resetProgress,
+                    getServerName,
+                    getTaskById,
+                    openChainModal,
+                    addTaskToChain,
+                    moveChainTaskUp,
+                    moveChainTaskDown,
+                    removeTaskFromChain,
+                    saveChain,
+                    confirmDeleteChain,
+                    viewChainDetail,
+                    copyCommand
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
